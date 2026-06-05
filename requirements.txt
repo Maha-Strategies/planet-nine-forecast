@@ -1,0 +1,10 @@
+# Dependencies for simulation.py
+# NOTE: These are minimum-version bounds. For exact reproducibility, replace them
+# with the versions on the machine that generated the committed figures. You can
+# read those with:
+#   python -c "import numpy, matplotlib, astropy; print(numpy.__version__, matplotlib.__version__, astropy.__version__)"
+# then pin e.g. numpy==<your version>.
+
+numpy>=1.24
+matplotlib>=3.7
+astropy>=6.0
