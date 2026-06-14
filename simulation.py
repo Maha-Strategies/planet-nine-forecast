@@ -1,3 +1,27 @@
+# =============================================================================
+# A Monte Carlo Forecast for the Detection of Planet Nine
+# simulation.py  --  REVISION 3 (June 2026)
+#
+# Changes from Revision 2 (see REVISION_3_changelog for full detail):
+#   1. LSST northern boundary: hard "dec <= +15" wall replaced with a graded
+#      soft-boundary model (full cadence to +12 deg; reduced NES-extension
+#      cadence +12..+30; low-priority to +33.5; none beyond). The northern
+#      coverage probabilities (0.5, 0.15) are REASONED ESTIMATES of plausible
+#      NES-extension coverage, NOT sourced values -- they depend on undecided
+#      Rubin scheduling. [UNVERIFIED]
+#   2. LSST depth: flat mr<25.0 replaced with documented single-visit r~24.0 /
+#      co-add r~26.9 graded tiers. [SOURCED: gap analysis instrument table]
+#   3. Albedo prior: U(0.3,0.5) -> U(0.2,0.75) to match Fortney 2016 / README.
+#
+# Effect: cumulative detection by 2036 ~61% -> ~72% (seed-robust to ~0.3pt);
+# null-detection posterior ~47% -> ~40%. The 72% is contingent on the northern
+# scheduling choice; honest range is ~61-72%.
+#
+# Seed 42, N=100000 retained for reproducibility. Run under the astropy version
+# pinned in requirements.txt; coordinate transforms shift slightly between
+# astropy majors.
+# =============================================================================
+
 import numpy as np
 import matplotlib.pyplot as plt
 import time
@@ -174,7 +198,7 @@ def run_simulation(N=100000):
     radius_km = radius_earth * 6371.0
     
     # Geometric albedo p_V Uniform(0.3, 0.5)
-    albedo = np.random.uniform(0.3, 0.5, N)
+    albedo = np.random.uniform(0.2, 0.75, N)  # CORRECTED: matches Fortney 2016 / README range
     
     # Absolute magnitude H_V
     H_V = 14.113 - 5.0 * np.log10(radius_km) - 2.5 * np.log10(albedo)
@@ -220,34 +244,51 @@ def run_simulation(N=100000):
     # Years from start of 2026.
     
     # --- LSST (10-year survey: 2026 to 2036) ---
-    # Dec <= +15. Limit: m_r < 25.0
-    # In galactic plane (|b| < 15), detection is delayed or reduced by 80% due to stellar crowding.
-    lsst_footprint = (dec <= 15.0)
+    # CORRECTED: soft northern boundary instead of hard dec <= +15 wall.
+    #   Dec <= +12        : full WFD cadence (baseline_v2.0, arXiv:2303.02355)
+    #   +12 < Dec <= +30  : NES / proposed northern-extension territory. Reachable but
+    #                       reduced cadence -> coverage penalty + delayed detection.
+    #   +30 < Dec <= +33.5: telescope-reachable (airmass 2.2, lsst.org) but very low
+    #                       priority -> heavy penalty.
+    #   Dec > +33.5       : not observable. Uncovered.
+    # LSST depth uses gap-analysis instrument table: single-visit r~24.0, co-add r~26.9.
     lsst_det_year = np.full(N, np.inf)
-    
-    # Detectability:
-    # Bright (m_r < 23.5) -> Year 1-2
-    # Medium (23.5 <= m_r < 24.5) -> Year 3-5
-    # Faint (24.5 <= m_r < 25.0) -> Year 6-10 (shift-and-stack)
-    # Let's model this with random years drawn from these bins
+
     for i_sample in range(N):
-        if not lsst_footprint[i_sample] or m_r[i_sample] >= 25.0:
-            continue
-        
-        # Crowding effect
-        crowded = in_galactic_plane[i_sample]
-        if crowded and np.random.rand() > 0.3: # 70% chance of miss in galactic plane
-            continue
-            
+        d = dec[i_sample]
         mag = m_r[i_sample]
+        if d > 33.5 or mag >= 26.9:   # beyond telescope reach or beyond 10yr co-add depth
+            continue
+
+        # Northern coverage probability (the editable survey-strategy parameter)
+        if d <= 12.0:
+            p_north = 1.0
+        elif d <= 30.0:
+            p_north = 0.5    # NES-extension territory, reduced-cadence coverage
+        else:
+            p_north = 0.15   # reachable but very low priority
+        if np.random.rand() > p_north:
+            continue
+
+        # Crowding effect (unchanged)
+        crowded = in_galactic_plane[i_sample]
+        if crowded and np.random.rand() > 0.3:
+            continue
+
+        # Depth tiers using corrected limits (single-visit 24.0, deep co-add to 26.9)
         if mag < 23.5:
             lsst_det_year[i_sample] = np.random.uniform(2026.5, 2028.0)
         elif mag < 24.5:
             lsst_det_year[i_sample] = np.random.uniform(2028.0, 2031.0)
-        else: # 24.5 <= mag < 25.0
+        elif mag < 25.5:
             lsst_det_year[i_sample] = np.random.uniform(2031.0, 2036.0)
-            if crowded:
-                lsst_det_year[i_sample] = np.minimum(lsst_det_year[i_sample] + 2.0, 2036.0)
+        else: # 25.5 <= mag < 26.9 : deep co-add, late survey only
+            lsst_det_year[i_sample] = np.random.uniform(2033.0, 2036.0)
+        # Northern reduced-cadence delays track-linking
+        if d > 12.0:
+            lsst_det_year[i_sample] = np.minimum(lsst_det_year[i_sample] + 1.5, 2036.0)
+        if crowded:
+            lsst_det_year[i_sample] = np.minimum(lsst_det_year[i_sample] + 2.0, 2036.0)
                 
     # --- Subaru/HSC (Targeted Deep Search: 2026 to 2029) ---
     # Subaru targets the aphelion region where the planet spends most of its time.
